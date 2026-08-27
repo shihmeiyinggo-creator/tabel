@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>樂齡採購九宮格</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #fdf6e3;
+            touch-action: manipulation; /* 防止雙擊放大，提升點擊體驗 */
+        }
+        /* 貨架木紋質感背景 */
+        .shelf-bg {
+            background-color: #d4a373;
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.03) 10px, rgba(0,0,0,0.03) 20px);
+            box-shadow: inset 0 -4px 10px rgba(0,0,0,0.2);
+        }
+        /* 商品選中時的發光效果 */
+        .selected-item {
+            transform: scale(1.1);
+            box-shadow: 0 0 15px 5px #fbbf24;
+            border-color: #f59e0b;
+            z-index: 10;
+        }
+        /* 簡單的彈跳動畫 */
+        @keyframes pop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-anim {
+            animation: pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-4 px-2 sm:px-6">
+
+    <header class="w-full max-w-2xl text-center mb-4">
+        <h1 class="text-3xl sm:text-4xl font-black text-amber-800 mb-2">🛒 樂齡採購九宮格</h1>
+        
+        <!-- 任務面板 -->
+        <div class="bg-white rounded-2xl shadow-lg p-4 border-4 border-amber-400 relative">
+            <div class="absolute -top-4 left-1/2 transform -translate-x-1/2 bg-amber-500 text-white px-4 py-1 rounded-full font-bold text-sm shadow">
+                第 <span id="level-display">1</span> 關 / 共 5 關
+            </div>
+            <h2 class="text-xl sm:text-2xl font-bold text-gray-700 mt-2">📝 購物任務：</h2>
+            <p id="mission-text" class="text-xl sm:text-2xl text-amber-900 font-black mt-2 leading-relaxed">
+                載入任務中...
+            </p>
+        </div>
+    </header>
+
+    <main class="w-full max-w-lg flex flex-col items-center gap-6">
+        
+        <!-- 3x3 貨架 -->
+        <div class="w-full aspect-square shelf-bg rounded-xl p-3 sm:p-4 grid grid-cols-3 grid-rows-3 gap-2 sm:gap-4 relative shadow-xl border-b-8 border-r-4 border-amber-900">
+            <!-- 透過 JS 動態生成 9 個格子 -->
+            <div id="board" class="contents"></div>
+        </div>
+
+        <!-- 檢查答案按鈕 -->
+        <button id="check-btn" onclick="checkAnswer()" class="w-full bg-green-500 hover:bg-green-600 text-white text-2xl font-bold py-4 rounded-xl shadow-[0_6px_0_#166534] active:shadow-[0_0px_0_#166534] active:translate-y-1.5 transition-all">
+            ✅ 完成！檢查貨架
+        </button>
+
+    </main>
+
+    <footer class="w-full max-w-2xl mt-8">
+        <div class="bg-blue-50 rounded-2xl p-4 border-2 border-blue-200 shadow-inner">
+            <h3 class="text-lg font-bold text-blue-800 mb-3 text-center">👇 購物車 (點選商品，再點選貨架擺放)</h3>
+            <!-- 庫存區，透過 JS 動態生成 -->
+            <div id="inventory" class="flex flex-wrap justify-center gap-3"></div>
+        </div>
+    </footer>
+
+    <!-- 過關 Modal -->
+    <div id="success-modal" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-50 px-4">
+        <div class="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl pop-anim border-8 border-green-400">
+            <div class="text-7xl mb-4">🎉</div>
+            <h2 class="text-3xl font-black text-green-600 mb-2">太棒了！</h2>
+            <p class="text-xl text-gray-700 mb-6">任務完美達成！</p>
+            <button onclick="nextLevel()" class="w-full bg-amber-500 hover:bg-amber-600 text-white text-2xl font-bold py-3 rounded-xl shadow-[0_5px_0_#b45309] active:shadow-none active:translate-y-1 transition-all">
+                下一關 ➡️
+            </button>
+        </div>
+    </div>
+
+    <!-- 錯誤 Modal -->
+    <div id="error-modal" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-50 px-4">
+        <div class="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl pop-anim border-8 border-red-400">
+            <div class="text-7xl mb-4">🤔</div>
+            <h2 class="text-3xl font-black text-red-600 mb-2">哎呀！差一點</h2>
+            <p id="error-msg" class="text-xl text-gray-700 mb-6">請再檢查看看任務說明喔！</p>
+            <button onclick="closeError()" class="w-full bg-blue-500 hover:bg-blue-600 text-white text-xl font-bold py-3 rounded-xl shadow-[0_5px_0_#1e3a8a] active:shadow-none active:translate-y-1 transition-all">
+                繼續挑戰 💪
+            </button>
+        </div>
+    </div>
+
+    <!-- 過關灑花特效用的 Canvas -->
+    <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-40 hidden"></canvas>
+
+    <script>
+        // 定義 9 個商品 (1~9元)
+        const itemsData = [
+            { id: 1, emoji: '🧅', name: '洋蔥', price: 1 },
+            { id: 2, emoji: '🥕', name: '蘿蔔', price: 2 },
+            { id: 3, emoji: '🍎', name: '蘋果', price: 3 },
+            { id: 4, emoji: '🥛', name: '牛奶', price: 4 },
+            { id: 5, emoji: '🍞', name: '麵包', price: 5 },
+            { id: 6, emoji: '🥚', name: '雞蛋', price: 6 },
+            { id: 7, emoji: '🥦', name: '花椰菜', price: 7 },
+            { id: 8, emoji: '🍗', name: '雞腿', price: 8 },
+            { id: 9, emoji: '🐟', name: '鮮魚', price: 9 }
+        ];
+
+        // 遊戲狀態
+        let currentLevel = 0;
+        let boardState = Array(9).fill(null); // 0-8 代表九宮格位置
+        let selectedItemId = null; // 目前選中的商品 ID
+
+        // 定義關卡任務 (漸進式難度)
+        const levels = [
+            {
+                text: "請找出【🍞 麵包 ($5)】，並把它放在貨架的【正中間】。",
+                check: (board) => board[4] === 5,
+                errorMsg: "麵包(5元) 沒有放在正中間喔！"
+            },
+            {
+                text: "請將【🍎 蘋果 ($3)】和【🥦 花椰菜 ($7)】放在貨架的【最上層】。(位置不限)",
+                check: (board) => {
+                    const topRow = [board[0], board[1], board[2]];
+                    return topRow.includes(3) && topRow.includes(7);
+                },
+                errorMsg: "最上層(第一排) 沒有同時包含蘋果(3元)和花椰菜(7元)喔！"
+            },
+            {
+                text: "買兩樣加起來剛好是【10元】的東西，並把它們放在【最下層】。",
+                check: (board) => {
+                    const bottomRow = [board[6], board[7], board[8]];
+                    const items = bottomRow.filter(id => id !== null);
+                    if (items.length !== 2) return false;
+                    return (items[0] + items[1]) === 10;
+                },
+                errorMsg: "最下層必須『剛好放兩樣』商品，且價格加起來要是 10 元喔！"
+            },
+            {
+                text: "請將【🐟 鮮魚 ($9)】放在右上角，【🥛 牛奶 ($4)】放在左下角。",
+                check: (board) => board[2] === 9 && board[6] === 4,
+                errorMsg: "鮮魚(9元)要在右上角，牛奶(4元)要在左下角喔！"
+            },
+            {
+                text: "終極挑戰：在【中間那層】放 3 樣東西，總共要是【15元】！",
+                check: (board) => {
+                    const midRow = [board[3], board[4], board[5]];
+                    const items = midRow.filter(id => id !== null);
+                    if (items.length !== 3) return false;
+                    return (items[0] + items[1] + items[2]) === 15;
+                },
+                errorMsg: "中間那排必須放滿 3 樣商品，且價格加起來要是 15 元喔！(提示：例如 4+5+6)"
+            }
+        ];
+
+        function initGame() {
+            renderBoard();
+            renderInventory();
+            loadLevel();
+        }
+
+        function loadLevel() {
+            if (currentLevel >= levels.length) {
+                // 全破
+                document.getElementById('mission-text').innerHTML = "🎉 恭喜您完成所有採購任務！您是購物達人！";
+                document.getElementById('check-btn').style.display = 'none';
+                return;
+            }
+            document.getElementById('level-display').innerText = currentLevel + 1;
+            document.getElementById('mission-text').innerHTML = levels[currentLevel].text;
+            
+            // 清空貨架與選擇狀態
+            boardState = Array(9).fill(null);
+            selectedItemId = null;
+            renderBoard();
+            renderInventory();
+        }
+
+        // 生成單一商品卡片的 HTML
+        function createItemHTML(item, isSelected) {
+            const selectedClass = isSelected ? 'selected-item' : '';
+            return `
+                <div class="bg-white border-2 border-gray-300 rounded-xl p-2 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-50 transition-all shadow-sm ${selectedClass} w-16 h-20 sm:w-20 sm:h-24 select-none">
+                    <span class="text-3xl sm:text-4xl mb-1">${item.emoji}</span>
+                    <span class="font-bold text-gray-700 bg-gray-100 px-2 rounded-full text-xs sm:text-sm">$${item.price}</span>
+                </div>
+            `;
+        }
+
+        function renderBoard() {
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = "bg-[#fef3c7] bg-opacity-80 rounded-lg shadow-inner border-2 border-amber-300/50 flex items-center justify-center cursor-pointer transition-colors hover:bg-amber-100 min-h-[80px]";
+                cell.onclick = () => handleCellClick(i);
+
+                const itemId = boardState[i];
+                if (itemId !== null) {
+                    const item = itemsData.find(d => d.id === itemId);
+                    // 貨架上的商品不需要顯示選取框
+                    cell.innerHTML = createItemHTML(item, false);
+                }
+                
+                boardEl.appendChild(cell);
+            }
+        }
+
+        function renderInventory() {
+            const invEl = document.getElementById('inventory');
+            invEl.innerHTML = '';
+            
+            itemsData.forEach(item => {
+                // 如果商品已經在貨架上，則不在購物車顯示
+                if (!boardState.includes(item.id)) {
+                    const itemWrapper = document.createElement('div');
+                    const isSelected = selectedItemId === item.id;
+                    itemWrapper.innerHTML = createItemHTML(item, isSelected);
+                    itemWrapper.onclick = () => handleInventoryClick(item.id);
+                    invEl.appendChild(itemWrapper);
+                }
+            });
+        }
+
+        function handleInventoryClick(id) {
+            // 如果點擊已經選中的，就取消選中
+            if (selectedItemId === id) {
+                selectedItemId = null;
+            } else {
+                selectedItemId = id;
+            }
+            renderInventory(); // 更新發光狀態
+        }
+
+        function handleCellClick(index) {
+            const clickedCellItem = boardState[index];
+
+            if (selectedItemId !== null) {
+                // 狀況A：手上有拿東西，點擊格子
+                if (clickedCellItem !== null) {
+                    // 格子裡已經有東西：交換！(把原本的退回購物車，放上新的)
+                    // 這裡簡化處理：先把格子裡的東西退回，再放新的
+                    boardState[index] = selectedItemId;
+                    selectedItemId = null;
+                } else {
+                    // 格子是空的：直接放上去
+                    boardState[index] = selectedItemId;
+                    selectedItemId = null;
+                }
+            } else {
+                // 狀況B：手上沒拿東西，點擊格子
+                if (clickedCellItem !== null) {
+                    // 把貨架上的東西拿回購物車
+                    boardState[index] = null;
+                    // 可選：自動變為選中狀態，方便移到別格 (這裡選擇單純放回)
+                }
+            }
+            
+            renderBoard();
+            renderInventory();
+        }
+
+        function checkAnswer() {
+            const level = levels[currentLevel];
+            if (level.check(boardState)) {
+                // 成功
+                showSuccess();
+            } else {
+                // 失敗
+                document.getElementById('error-msg').innerText = level.errorMsg;
+                document.getElementById('error-modal').classList.remove('hidden');
+            }
+        }
+
+        function closeError() {
+            document.getElementById('error-modal').classList.add('hidden');
+        }
+
+        function showSuccess() {
+            document.getElementById('success-modal').classList.remove('hidden');
+            fireConfetti();
+        }
+
+        function nextLevel() {
+            document.getElementById('success-modal').classList.add('hidden');
+            document.getElementById('confetti-canvas').classList.add('hidden');
+            currentLevel++;
+            loadLevel();
+        }
+
+        // 簡單的 Canvas 碎紙花特效
+        function fireConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            canvas.classList.remove('hidden');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const pieces = [];
+            const colors = ['#f43f5e', '#3b82f6', '#10b981', '#fbbf24', '#a855f7'];
+
+            for (let i = 0; i < 100; i++) {
+                pieces.push({
+                    x: canvas.width / 2,
+                    y: canvas.height / 2 + 100,
+                    vx: (Math.random() - 0.5) * 20,
+                    vy: (Math.random() - 1) * 20 - 5,
+                    size: Math.random() * 10 + 5,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rot: Math.random() * 360,
+                    rotSpeed: (Math.random() - 0.5) * 10
+                });
+            }
+
+            let animationId;
+            function update() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                let active = false;
+                
+                pieces.forEach(p => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.5; // 重力
+                    p.rot += p.rotSpeed;
+
+                    if (p.y < canvas.height) {
+                        active = true;
+                        ctx.save();
+                        ctx.translate(p.x, p.y);
+                        ctx.rotate(p.rot * Math.PI / 180);
+                        ctx.fillStyle = p.color;
+                        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+                        ctx.restore();
+                    }
+                });
+
+                if (active) {
+                    animationId = requestAnimationFrame(update);
+                }
+            }
+            update();
+        }
+
+        // 啟動遊戲
+        window.onload = initGame;
+    </script>
+</body>
+</html>
